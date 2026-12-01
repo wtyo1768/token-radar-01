@@ -94,7 +94,14 @@
     var rows = DATA.rows.map(function (r) {
       return { row: r, value: state.sandbox ? impliedOf(r, state.sandbox) : r.implied_value_usd };
     });
-    if (state.sandbox) rows.sort(function (a, b) { return b.value - a.value || (a.row.slug < b.row.slug ? -1 : 1); });
+    if (state.sandbox) {
+      rows.sort(function (a, b) { return b.value - a.value || (a.row.slug < b.row.slug ? -1 : 1); });
+      // The sandbox rank is the row's position among ALL rows under the sandbox weights,
+      // stamped here before any filter runs: a filtered view shows the true rank (with gaps),
+      // not the position inside the filtered subset, and sorting by another column keeps the
+      // Rank column honest too.
+      rows.forEach(function (d, i) { d.sandboxRank = i + 1; });
+    }
     return rows;
   }
 
@@ -126,9 +133,17 @@
         else if (gy === null) d = -dir;
         else d = gx - gy;
       }
-      else if (key === 'age') d = (x.age_days === null ? -1 : x.age_days) - (y.age_days === null ? -1 : y.age_days);
+      else if (key === 'age') {
+        // Null age sorts to the bottom in both directions, like null growth above: the old
+        // `-1` sentinel put unknown ages at the top on ascending sort.
+        var ax = x.age_days, ay = y.age_days;
+        if (ax === null && ay === null) d = 0;
+        else if (ax === null) d = dir;
+        else if (ay === null) d = -dir;
+        else d = ax - ay;
+      }
       else if (key === 'name') d = x.name < y.name ? -1 : x.name > y.name ? 1 : 0;
-      else d = a.row.rank - b.row.rank;
+      else d = state.sandbox ? (a.sandboxRank - b.sandboxRank) : (a.row.rank - b.row.rank);
       return d * dir || (a.row.slug < b.row.slug ? -1 : 1);
     });
     return rows;
@@ -210,14 +225,15 @@
 
   function tableHtml(rows) {
     var shown = rows.slice(0, state.shown);
-    var body = shown.map(function (d, i) {
+    var body = shown.map(function (d) {
       var r = d.row;
       var sel = state.selected === r.slug ? ' class="sel"' : '';
       // In sandbox mode the rows are re-ranked by the sandbox weights, so the rank column
-      // shows the re-ranked position (index + 1); the published rank would read out of order
-      // (1, 3, 2…). Rows are keyboard-openable: tabindex + Enter/Space.
+      // shows the true sandbox rank (d.sandboxRank, stamped in displayRows before filtering);
+      // the published rank would read out of order (1, 3, 2…). Rows are keyboard-openable:
+      // tabindex + Enter/Space.
       return '<tr data-slug="' + esc(r.slug) + '"' + sel + ' tabindex="0" role="button" aria-label="Open ' + esc(r.name) + ' detail">' +
-        '<td class="rank">' + (state.sandbox ? i + 1 : r.rank) + '</td>' +
+        '<td class="rank">' + (state.sandbox ? d.sandboxRank : r.rank) + '</td>' +
         '<td class="name">' + esc(r.name) + (r.on_watchlist ? '<span class="badge">WATCHLIST</span>' : '') + '</td>' +
         '<td>' + esc(r.category || '—') + '</td>' +
         '<td class="opt">' + esc(r.chains.slice(0, 3).join(', ') || '—') + (r.chains.length > 3 ? ' +' + (r.chains.length - 3) : '') + '</td>' +
@@ -284,7 +300,7 @@
     // back it with a dark chip so it stays readable over the dots.
     ctx.font = '12px sans-serif';
     var labels = rows.slice(0, 5).map(function (d) {
-      var text = d.row.rank + '. ' + d.row.name;
+      var text = (state.sandbox ? d.sandboxRank : d.row.rank) + '. ' + d.row.name;
       return {
         text: text,
         px: X(Math.log10(Math.max(1, d.row.tvl_usd))),
@@ -354,8 +370,9 @@
     var plan = farmPlanHtml(row);
     // Category evidence for the copy. live_count is the token-bearing count in the category;
     // the multiple is the category median only when live_count >= 5, otherwise the model fell
-    // back to the global median. The comps table only covers the largest 24 live tokens, so an
-    // empty comps list does NOT mean the category has no token-bearing protocol at all.
+    // back to the global median. The comps table only covers the largest live tokens
+    // (DATA.live_size of them), so an empty comps list does NOT mean the category has no
+    // token-bearing protocol at all.
     var catStat = null;
     for (var ci = 0; ci < DATA.categories.length; ci++) {
       if (DATA.categories[ci].category === (row.category || '(no category)')) { catStat = DATA.categories[ci]; break; }
@@ -366,15 +383,18 @@
     var compRows;
     if (comps.length) {
       compRows = comps.map(function (l) {
-        return '<tr><td>' + esc(l.name) + '</td><td>' + fmtUsd(l.mcap_usd) + '</td><td>' + fmtUsd(l.tvl_usd) + '</td><td>' + (l.tvl_usd ? (l.mcap_usd / l.tvl_usd).toFixed(2) + '×' : 'n/a') + '</td></tr>';
+        return '<tr><td>' + esc(l.name) + '</td><td>' + fmtUsd(l.mcap_usd) + '</td><td>' + fmtUsd(l.tvl_usd) + '</td><td>' + (l.tvl_usd && l.mcap_usd ? (l.mcap_usd / l.tvl_usd).toFixed(2) + '×' : 'n/a') + '</td></tr>';
       }).join('');
     } else if (liveCount > 0) {
-      compRows = '<tr><td colspan="4" class="mut">The category\'s ' + liveCount + ' token-bearing protocol' + (liveCount === 1 ? '' : 's') + ' ' + (liveCount === 1 ? 'is' : 'are') + ' not among the largest 24 live tokens.</td></tr>';
+      compRows = '<tr><td colspan="4" class="mut">The category\'s ' + liveCount + ' token-bearing protocol' + (liveCount === 1 ? '' : 's') + ' ' + (liveCount === 1 ? 'is' : 'are') + ' not among the largest ' + DATA.live_size + ' live tokens.</td></tr>';
     } else {
       compRows = '<tr><td colspan="4" class="mut">No token-bearing protocol in this category in the snapshot.</td></tr>';
     }
+    // liveCount === 0 would read as "only 0 token-bearing protocols": say "no …" instead.
+    var livePhrase = liveCount === 0 ? 'no token-bearing protocols'
+      : 'only ' + liveCount + ' token-bearing protocol' + (liveCount === 1 ? '' : 's');
     var multipleNote = isFallback
-      ? 'The category multiple is the global median ' + fmtMult(DATA.global_multiple) + ' — this category has only ' + liveCount + ' token-bearing protocol' + (liveCount === 1 ? '' : 's') + ' in the snapshot (fewer than ' + MODEL.min_live_for_category + '), so the model uses the global median instead of a category median.'
+      ? 'The category multiple is the global median ' + fmtMult(DATA.global_multiple) + ' — this category has ' + livePhrase + ' in the snapshot (fewer than ' + MODEL.min_live_for_category + '), so the model uses the global median instead of a category median.'
       : 'The category multiple is the median market cap per TVL dollar of the token-bearing ' + esc(row.category || 'uncategorised') + ' protocols in this snapshot.';
     var checkNote = state.sandbox
       ? 'The page recomputes this with the sandbox weights and gets ' + fmtUsdFull(check) + '. '
@@ -423,7 +443,7 @@
       '<p>These protocols already trade, so the board shows what the market pays for them, not a ' +
       'model’s guess. They are kept apart from the ranked board on purpose: a token that exists is ' +
       'not a launch to farm, and mixing the two would let the biggest live token top a board about ' +
-      'tokens that do not exist yet. The multiples in the last column are the evidence the model’s ' +
+      'tokens that do not exist yet. The multiples in the mcap / TVL column are the evidence the model’s ' +
       'category multiples come from.</p></div>' +
       '<div class="board-wrap"><table class="board"><thead><tr><th>Protocol</th><th>Category</th><th class="opt">Chains</th>' +
       '<th class="num">Market cap</th><th class="num">TVL</th><th class="num">mcap / TVL</th><th class="num">7d</th></tr></thead>' +

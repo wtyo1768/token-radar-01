@@ -1,11 +1,12 @@
 // Token Radar's model, radar-2: one snapshot of the protocol universe in, one ranked board out.
 //
 // The board ranks every protocol the snapshot shows as a genuine pre-token candidate: every slug on
-// the watchlist (the floor) plus every pre-token protocol below the floor that passes the same
-// exclusions the watchlist rule uses (no exchange, no versioned pool, no wrapped / staked / bridged
-// product of a token that already trades). A protocol is pre-token when its record carries no token
-// at all: no market cap, no CoinGecko id, no symbol. Live-token protocols are kept apart and shown
-// as the market's own values, never mixed into the ranked board.
+// the watchlist (the floor) plus every other rankable pre-token protocol, below the floor or
+// above it, that passes the same exclusions the watchlist rule uses (no exchange, no versioned
+// pool, no wrapped / staked / bridged product of a token that already trades). A protocol is
+// pre-token when its record carries no token at all: no market cap, no CoinGecko id, no symbol.
+// Live-token protocols are kept apart and shown as the market's own values, never mixed into
+// the ranked board.
 //
 // Implied value follows only from the snapshot's own figures, and every factor is stated in the
 // dashboard with a worked example. No protocol name is ever special-cased: the same function scores
