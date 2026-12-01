@@ -45,8 +45,10 @@ header.hero {
 .hero h1 .dot { color: var(--amber); }
 .hero p.lede { margin: 8px 0 0; max-width: 760px; color: var(--muted); font-size: 16px; text-wrap: pretty; }
 /* Detail view (?view=detail) is a single protocol's page: the lede is dropped so the detail
-   itself — factors, bar and the whole 7-step farm plan — fits in an 800px capture. */
-.hero.slim { padding-top: 14px; }
+   itself — factors, bar and the whole 7-step farm plan — fits in an 800px capture.
+   The slim hero is only ~57px tall, so the 50px/85px radial gradients (100px/170px diameter)
+   would be hard-cut top and bottom: drop the background entirely on the slim hero. */
+.hero.slim { padding-top: 14px; background: none; }
 .hero.slim .lede { display: none; }
 #app.detail-page nav.tabs { margin-top: 10px; }
 #app.detail-page .detail { margin-top: 10px; padding-top: 14px; }
@@ -133,14 +135,19 @@ table.board { width: 100%; border-collapse: collapse; background: var(--panel); 
   /* Narrow screens: hide the least decision-relevant board columns (Chains, Age)
      so the table needs less sideways scrolling inside .board-wrap. */
   .board th.opt, .board td.opt { display: none; }
+  /* The Min value label's extra left margin (which separates it from "Watchlist only" on
+     desktop) would indent it when it wraps onto its own line on a narrow screen. */
+  .controls label.minv { margin-left: 0; }
 }
 .detail h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); }
 table.factors { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .factors td { padding: 6px 4px; border-bottom: 1px solid var(--line-soft); }
 .factors td:last-child { text-align: right; white-space: nowrap; }
 .factors tr.total td { font-weight: 700; border-bottom: none; color: var(--amber); }
-.factors .bar, .detail .bar { height: 6px; background: var(--line-soft); border-radius: 3px; overflow: hidden; margin-top: 3px; }
-.factors .bar i, .detail .bar i { display: block; height: 100%; background: var(--amber); }
+/* The relative-value bar lives only under .detail .bar-wrap; it was never inside
+   table.factors, so the .factors .bar selectors were dead. */
+.detail .bar { height: 6px; background: var(--line-soft); border-radius: 3px; overflow: hidden; margin-top: 3px; }
+.detail .bar i { display: block; height: 100%; background: var(--amber); }
 .detail .bar-wrap { margin-top: 10px; }
 .detail .bar-label { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-variant-numeric: tabular-nums; }
 .detail .bar-label span:last-child { color: var(--text); font-weight: 600; white-space: nowrap; }
@@ -151,7 +158,7 @@ ol.plan .cost { color: var(--muted); font-size: 13px; }
 .kv dt { color: var(--faint); }
 .kv dd { margin: 0; }
 table.comps { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.comps td, .comps th { padding: 6px 4px; border-bottom: 1px solid var(--line-soft); text-align: right; }
+.comps td, .comps th { padding: 5px 4px; border-bottom: 1px solid var(--line-soft); text-align: right; }
 .comps td:first-child, .comps th:first-child { text-align: left; }
 
 /* Scatter + model sections. */

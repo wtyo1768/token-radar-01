@@ -117,7 +117,15 @@
       var x = a.row, y = b.row, d = 0;
       if (key === 'implied') d = a.value - b.value;
       else if (key === 'tvl') d = x.tvl_usd - y.tvl_usd;
-      else if (key === 'growth') d = (x.change_7d || 0) - (y.change_7d || 0);
+      else if (key === 'growth') {
+        // Null (n/a) growth sorts to the bottom in both directions: the old
+        // `(x.change_7d || 0)` treated it as 0%, landing it in the middle.
+        var gx = x.change_7d, gy = y.change_7d;
+        if (gx === null && gy === null) d = 0;
+        else if (gx === null) d = dir;
+        else if (gy === null) d = -dir;
+        else d = gx - gy;
+      }
       else if (key === 'age') d = (x.age_days === null ? -1 : x.age_days) - (y.age_days === null ? -1 : y.age_days);
       else if (key === 'name') d = x.name < y.name ? -1 : x.name > y.name ? 1 : 0;
       else d = a.row.rank - b.row.rank;
@@ -133,14 +141,18 @@
   function headerHtml(compact) {
     var top = DATA.rows[0];
     var vals = DATA.rows.map(function (r) { return r.implied_value_usd; }).sort(function (a, b) { return a - b; });
-    var med = vals[Math.floor(vals.length / 2)];
+    // The median of an even count is the average of the two middle values, matching
+    // lib/model.ts median(); the old code took only the upper middle (index 99).
+    var mid = vals.length >> 1;
+    var med = vals.length % 2 === 1 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2;
     var covered = DATA.rows.filter(function (r) { return r.on_watchlist; }).length;
+    var srcName = DATA.source.split(' ')[0];
     var stats = '<div class="stats">' +
-      '<div class="stat"><div class="k">Protocols in snapshot</div><div class="v">' + DATA.rows.length + ' ranked</div><div class="s">of 758 at or above $5M TVL</div></div>' +
+      '<div class="stat"><div class="k">Protocols in snapshot</div><div class="v">' + DATA.rows.length + ' ranked</div><div class="s">of ' + DATA.snapshot_size + ' at or above $5M TVL</div></div>' +
       '<div class="stat"><div class="k">Watchlist covered</div><div class="v amber">' + covered + ' / ' + DATA.watchlist_size + '</div><div class="s">every protocol on the list</div></div>' +
       '<div class="stat"><div class="k">Top implied value</div><div class="v amber">' + fmtUsd(top.implied_value_usd) + '</div><div class="s">' + esc(top.name) + ' · rank 1</div></div>' +
       '<div class="stat"><div class="k">Median implied value</div><div class="v">' + fmtUsd(med) + '</div><div class="s">across the ' + DATA.board_size + ' ranked rows</div></div>' +
-      '<div class="stat"><div class="k">Snapshot</div><div class="v" style="font-size:17px;padding-top:4px">' + esc(DATA.as_of) + '</div><div class="s">DefiLlama public API, frozen</div></div>' +
+      '<div class="stat"><div class="k">Snapshot</div><div class="v" style="font-size:17px;padding-top:4px">' + esc(DATA.as_of) + '</div><div class="s">' + esc(srcName) + ', frozen</div></div>' +
       '</div>';
     return '<header class="hero' + (compact ? ' slim' : '') + '">' +
       '<h1>Token Radar<span class="dot">.</span></h1>' +
@@ -158,10 +170,21 @@
   }
 
   function controlsHtml(total) {
-    var cats = ['all'].concat(DATA.categories.map(function (c) { return c.category; }));
-    var chains = ['all'];
+    // Categories come from the ranked rows only: DATA.categories covers all 758 snapshot
+    // protocols (including excluded CEX / Bridge / Liquid Staking), which would offer options
+    // that always filter to zero rows. Chains are sorted, then 'all' is prepended — sorting
+    // the whole array would put lowercase 'all' last (UTF-16 'a' sorts after uppercase A-Z).
+    var cats = [];
+    DATA.rows.forEach(function (r) {
+      var c = r.category || '(no category)';
+      if (cats.indexOf(c) === -1) cats.push(c);
+    });
+    cats.sort();
+    cats.unshift('all');
+    var chains = [];
     DATA.rows.forEach(function (r) { r.chains.forEach(function (c) { if (chains.indexOf(c) === -1) chains.push(c); }); });
     chains.sort();
+    chains.unshift('all');
     function opts(list, cur) {
       return list.map(function (v) { return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v === 'all' ? 'All' : v) + '</option>'; }).join('');
     }
@@ -187,11 +210,14 @@
 
   function tableHtml(rows) {
     var shown = rows.slice(0, state.shown);
-    var body = shown.map(function (d) {
+    var body = shown.map(function (d, i) {
       var r = d.row;
       var sel = state.selected === r.slug ? ' class="sel"' : '';
-      return '<tr data-slug="' + esc(r.slug) + '"' + sel + '>' +
-        '<td class="rank">' + r.rank + '</td>' +
+      // In sandbox mode the rows are re-ranked by the sandbox weights, so the rank column
+      // shows the re-ranked position (index + 1); the published rank would read out of order
+      // (1, 3, 2…). Rows are keyboard-openable: tabindex + Enter/Space.
+      return '<tr data-slug="' + esc(r.slug) + '"' + sel + ' tabindex="0" role="button" aria-label="Open ' + esc(r.name) + ' detail">' +
+        '<td class="rank">' + (state.sandbox ? i + 1 : r.rank) + '</td>' +
         '<td class="name">' + esc(r.name) + (r.on_watchlist ? '<span class="badge">WATCHLIST</span>' : '') + '</td>' +
         '<td>' + esc(r.category || '—') + '</td>' +
         '<td class="opt">' + esc(r.chains.slice(0, 3).join(', ') || '—') + (r.chains.length > 3 ? ' +' + (r.chains.length - 3) : '') + '</td>' +
@@ -219,7 +245,7 @@
       '<p>Each dot is a ranked protocol. A TVL table would put the dots on a straight line; the ' +
       'model bends it — growth, age, chains and the category’s own multiple move a protocol off the line.</p>' +
       '<canvas id="scatter" width="1160" height="260"></canvas>' +
-      '<div class="legend"><span class="sw a"></span>on the watchlist<span class="sw b"></span>early, below the floor</div></div>';
+      '<div class="legend"><span class="sw a"></span>on the watchlist<span class="sw b"></span>early radar — not on the watchlist</div></div>';
   }
 
   function drawScatter(rows) {
@@ -291,9 +317,19 @@
   }
 
   function detailHtml(row) {
+    // The active weights: the sandbox's when it is on, else the published model. The detail
+    // must show the same numbers the board shows, so in sandbox mode the factors and the
+    // implied value are recomputed with the sandbox weights (impliedOf), not the published ones.
+    var weights = state.sandbox || publishedWeights();
+    var dispValue = state.sandbox ? impliedOf(row, state.sandbox) : row.implied_value_usd;
+    var growth = Math.min(MODEL.growth_cap, Math.max(MODEL.growth_floor, row.change_7d === null ? 0 : row.change_7d));
     var f = {
-      multiple: row.multiple, growth: row.growth_multiplier, maturity: row.maturity_multiplier,
-      novelty: row.novelty_multiplier, chain: row.chain_multiplier, prior: row.prior_multiplier
+      multiple: row.multiple,
+      growth: 1 + (growth / 100) * weights.growthWeight,
+      maturity: row.maturity_multiplier,
+      novelty: row.novelty_multiplier,
+      chain: Math.min(MODEL.chain_cap, 1 + weights.chainStep * (Math.max(1, row.chains.length) - 1)),
+      prior: weights.priorOn ? row.prior_multiplier : 1
     };
     var steps = [
       ['TVL × category multiple', fmtUsd(row.tvl_usd) + ' ' + fmtMult(f.multiple), row.tvl_usd * f.multiple],
@@ -308,25 +344,51 @@
       if (i > 0) run = run * [f.growth, f.maturity, f.novelty, f.chain, f.prior][i - 1];
       return '<tr><td>' + s[0] + '</td><td>' + s[1] + '</td><td>' + (i === 0 ? fmtUsdFull(s[2]) : fmtUsdFull(run)) + '</td></tr>';
     }).join('');
-    var check = impliedOf(row, publishedWeights());
-    var relPct = Math.min(100, (row.implied_value_usd / (DATA.rows[0].implied_value_usd || 1)) * 100);
+    var check = impliedOf(row, weights);
+    // Relative to the top row under the same weights (the re-ranked top in sandbox mode).
+    var topDisp = state.sandbox ? displayRows()[0] : null;
+    var topRow = topDisp ? topDisp.row : DATA.rows[0];
+    var topValue = topDisp ? topDisp.value : DATA.rows[0].implied_value_usd;
+    var topLabel = state.sandbox ? 'Relative to sandbox top · ' + esc(topRow.name) : 'Relative to top — rank 1 · ' + esc(topRow.name);
+    var relPct = Math.min(100, (dispValue / (topValue || 1)) * 100);
     var plan = farmPlanHtml(row);
+    // Category evidence for the copy. live_count is the token-bearing count in the category;
+    // the multiple is the category median only when live_count >= 5, otherwise the model fell
+    // back to the global median. The comps table only covers the largest 24 live tokens, so an
+    // empty comps list does NOT mean the category has no token-bearing protocol at all.
+    var catStat = null;
+    for (var ci = 0; ci < DATA.categories.length; ci++) {
+      if (DATA.categories[ci].category === (row.category || '(no category)')) { catStat = DATA.categories[ci]; break; }
+    }
+    var liveCount = catStat ? catStat.live_count : 0;
+    var isFallback = liveCount < MODEL.min_live_for_category;
     var comps = DATA.live.filter(function (l) { return l.category === row.category; }).slice(0, 4);
-    var compRows = comps.length ? comps.map(function (l) {
-      return '<tr><td>' + esc(l.name) + '</td><td>' + fmtUsd(l.mcap_usd) + '</td><td>' + fmtUsd(l.tvl_usd) + '</td><td>' + (l.tvl_usd ? (l.mcap_usd / l.tvl_usd).toFixed(2) + '×' : 'n/a') + '</td></tr>';
-    }).join('') : '<tr><td colspan="4" class="mut">No token-bearing protocol in this category in the snapshot.</td></tr>';
+    var compRows;
+    if (comps.length) {
+      compRows = comps.map(function (l) {
+        return '<tr><td>' + esc(l.name) + '</td><td>' + fmtUsd(l.mcap_usd) + '</td><td>' + fmtUsd(l.tvl_usd) + '</td><td>' + (l.tvl_usd ? (l.mcap_usd / l.tvl_usd).toFixed(2) + '×' : 'n/a') + '</td></tr>';
+      }).join('');
+    } else if (liveCount > 0) {
+      compRows = '<tr><td colspan="4" class="mut">The category\'s ' + liveCount + ' token-bearing protocol' + (liveCount === 1 ? '' : 's') + ' ' + (liveCount === 1 ? 'is' : 'are') + ' not among the largest 24 live tokens.</td></tr>';
+    } else {
+      compRows = '<tr><td colspan="4" class="mut">No token-bearing protocol in this category in the snapshot.</td></tr>';
+    }
+    var multipleNote = isFallback
+      ? 'The category multiple is the global median ' + fmtMult(DATA.global_multiple) + ' — this category has only ' + liveCount + ' token-bearing protocol' + (liveCount === 1 ? '' : 's') + ' in the snapshot (fewer than ' + MODEL.min_live_for_category + '), so the model uses the global median instead of a category median.'
+      : 'The category multiple is the median market cap per TVL dollar of the token-bearing ' + esc(row.category || 'uncategorised') + ' protocols in this snapshot.';
+    var checkNote = state.sandbox
+      ? 'The page recomputes this with the sandbox weights and gets ' + fmtUsdFull(check) + '. '
+      : 'The page recomputes this from the snapshot figures and gets ' + fmtUsdFull(check) + ' — the same number board.json carries. ';
     return '<section class="detail" id="detail"><button class="back" id="back">← Back to the board</button>' +
       '<h2>' + esc(row.name) + ' <span class="cat">' + esc(row.category || 'no category') + ' · ' + esc(row.chains.slice(0, 3).join(', ') || 'no chain') + (row.chains.length > 3 ? ' +' + (row.chains.length - 3) : '') + (row.on_watchlist ? ' <span class="nowrap">· <span class="badge">WATCHLIST</span></span>' : '') + '</span></h2>' +
-      '<div class="big"><small>Implied value — what a token would be worth if this record stayed as it is</small>' + fmtUsdFull(row.implied_value_usd) + '</div>' +
+      '<div class="big"><small>Implied value — what a token would be worth if this record stayed as it is' + (state.sandbox ? ' (sandbox model)' : '') + '</small>' + fmtUsdFull(dispValue) + '</div>' +
       '<div class="grid"><div><h3>How the number is built</h3>' +
       '<table class="factors">' + factorRows +
-      '<tr class="total"><td>Implied value</td><td></td><td>' + fmtUsdFull(row.implied_value_usd) + '</td></tr></table>' +
-      '<div class="bar-wrap"><div class="bar-label"><span>Relative to top — rank 1 · ' + esc(DATA.rows[0].name) + '</span><span>' + relPct.toFixed(1) + '% of top</span></div>' +
+      '<tr class="total"><td>Implied value</td><td></td><td>' + fmtUsdFull(dispValue) + '</td></tr></table>' +
+      '<div class="bar-wrap"><div class="bar-label"><span>' + topLabel + '</span><span>' + relPct.toFixed(1) + '% of top</span></div>' +
       '<div class="bar"><i style="width:' + relPct + '%"></i></div></div>' +
-      '<p class="mut" style="font-size:13px">The page recomputes this from the snapshot figures and gets ' + fmtUsdFull(check) +
-      ' — the same number board.json carries. The category multiple is the median market cap per TVL dollar of the ' +
-      'token-bearing ' + esc(row.category || 'uncategorised') + ' protocols in this snapshot.</p>' +
-      '<h3 style="margin-top:16px">The market it is measured against</h3>' +
+      '<p class="mut" style="font-size:13px">' + checkNote + multipleNote + '</p>' +
+      '<h3 style="margin-top:10px">The market it is measured against</h3>' +
       '<table class="comps"><thead><tr><th>Live token, same category</th><th>Market cap</th><th>TVL</th><th>mcap / TVL</th></tr></thead><tbody>' + compRows + '</tbody></table>' +
       '</div><div><h3>Farm plan — 7 steps</h3>' + plan + '</div></div>' +
       '<dl class="kv" style="margin-top:16px"><dt>TVL</dt><dd>' + fmtUsdFull(row.tvl_usd) + '</dd>' +
@@ -375,13 +437,22 @@
       return '<tr><td>' + esc(c.category) + '</td><td>' + c.live_count + ' / ' + c.total_count + '</td>' +
         '<td>' + c.median_multiple.toFixed(3) + '×</td><td>' + (c.token_rate * 100).toFixed(0) + '%</td></tr>';
     }).join('');
-    var f = top;
     var example = '<p>Worked example — rank 1, ' + esc(top.name) + ' (' + esc(top.category || 'no category') + '): ' +
       'TVL ' + fmtUsdFull(top.tvl_usd) + ' × category multiple ' + fmtMult(top.multiple) +
       ' × growth ' + fmtMult(top.growth_multiplier) + ' × maturity ' + fmtMult(top.maturity_multiplier) +
       ' × novelty ' + fmtMult(top.novelty_multiplier) + ' × chains ' + fmtMult(top.chain_multiplier) +
       ' × prior ' + fmtMult(top.prior_multiplier) + ' = <b style="color:var(--text)">' + fmtUsdFull(top.implied_value_usd) + '</b>.</p>';
-    return '<div class="model-note"><h3>How the model works — radar-2</h3>' +
+    // The sandbox inputs must show the ACTIVE weights, not the published defaults: switching
+    // away from this tab and back re-renders modelHtml(), and the old code reset the sliders
+    // to MODEL values even while state.sandbox was still on. Restore the moved message too.
+    var sb = state.sandbox || publishedWeights();
+    var movedMsg = '';
+    if (state.sandbox) {
+      var pubTop = DATA.rows.slice(0, 3).map(function (r) { return r.slug; }).join(',');
+      var sbTop = displayRows().slice(0, 3).map(function (d) { return d.row.slug; }).join(',');
+      movedMsg = pubTop === sbTop ? 'Top 3 unchanged under these weights.' : 'Top 3 changed under these weights — the board re-ranked.';
+    }
+    return '<div class="model-note"><h3>How the model works — ' + esc(DATA.model_version) + '</h3>' +
       '<p>Implied value = <code>TVL × category multiple × growth × maturity × novelty × chains × prior</code></p>' +
       '<ul>' +
       '<li><b>Category multiple</b> — the median market cap per TVL dollar of the token-bearing protocols in the same category (at least 5 of them, else the global median ' + DATA.global_multiple.toFixed(3) + '×), clamped to 0.05–1.00×. The market, not the author, sets what a category’s TVL is worth.</li>' +
@@ -393,13 +464,13 @@
       '</ul>' + example +
       '<p>Honest limits: the snapshot records no token for a ranked protocol, which is not proof it has none, and no points program is recorded for any of them — every farm plan says so and tells the reader to confirm the program on the protocol’s own site. The board covers the house’s watchlist in full, as the bounty requires: a protocol on it is ranked because the snapshot records no token for it. The implied value is this entry’s claim, never a promise, and it does not predict whether or when a token is issued.</p></div>' +
       '<div class="sandbox" id="sandbox"><h3>Model sandbox — change the weights, watch the board move</h3>' +
-      '<p>The multiples stay as the snapshot computed them; only the weights move. The board below re-ranks live from the same raw figures.</p>' +
+      '<p>The multiples stay as the snapshot computed them; only the weights move. Switch to the Ranked board tab to see it re-rank live from the same raw figures.</p>' +
       '<div class="row">' +
-      '<label>Growth weight <input type="range" id="sb-growth" min="0" max="1.2" step="0.05" value="' + MODEL.growth_weight + '"> <output id="sb-growth-v">' + MODEL.growth_weight.toFixed(2) + '</output></label>' +
-      '<label>Chain step <input type="range" id="sb-chain" min="0" max="0.1" step="0.01" value="' + MODEL.chain_step + '"> <output id="sb-chain-v">' + MODEL.chain_step.toFixed(2) + '</output></label>' +
-      '<label><input type="checkbox" id="sb-prior" checked> Category prior on</label>' +
+      '<label>Growth weight <input type="range" id="sb-growth" min="0" max="1.2" step="0.05" value="' + sb.growthWeight + '"> <output id="sb-growth-v">' + sb.growthWeight.toFixed(2) + '</output></label>' +
+      '<label>Chain step <input type="range" id="sb-chain" min="0" max="0.1" step="0.01" value="' + sb.chainStep + '"> <output id="sb-chain-v">' + sb.chainStep.toFixed(2) + '</output></label>' +
+      '<label><input type="checkbox" id="sb-prior"' + (sb.priorOn ? ' checked' : '') + '> Category prior on</label>' +
       '<button class="reset" id="sb-reset">Reset to published model</button>' +
-      '<span class="moved" id="sb-moved"></span>' +
+      '<span class="moved" id="sb-moved">' + esc(movedMsg) + '</span>' +
       '</div></div>' +
       '<div class="model-note"><h3>Category evidence — computed from this snapshot</h3>' +
       '<table class="mult"><thead><tr><th>Category</th><th>Live / total</th><th>Median mcap / TVL</th><th>Token rate</th></tr></thead><tbody>' + catRows + '</tbody></table>' +
@@ -407,8 +478,12 @@
   }
 
   function footerHtml() {
+    // early_size is every ranked row NOT on the watchlist (the "early radar"), not the rows
+    // below a TVL floor — Sentora Curator ($2.76B) is one of them. The floor value and the
+    // source come from the data, not hardcoded strings.
+    var floorM = '$' + (DATA.floor_usd / 1e6) + 'M';
     return '<footer class="foot">' +
-      '<p>Token Radar ranks ' + DATA.board_size + ' pre-token protocols from a frozen snapshot of ' + esc(DATA.as_of) + ' (DefiLlama public API). The watchlist is the floor, never the ceiling: ' + DATA.early_size + ' rows sit below its $50M floor.</p>' +
+      '<p>Token Radar ranks ' + DATA.board_size + ' pre-token protocols from a frozen snapshot of ' + esc(DATA.as_of) + ' (floor ' + floorM + ' TVL; source: ' + esc(DATA.source) + '). The watchlist is the floor, never the ceiling: ' + DATA.early_size + ' of the ranked rows are not on the watchlist — the radar covers them too.</p>' +
       '<p>Implied values are this entry’s model output, not a promise and not a prediction of a launch. Farm plans tell the reader what each step costs and how long it takes, and to confirm any points program on the protocol’s own site — the snapshot records none.</p>' +
       '</footer>';
   }
@@ -417,6 +492,15 @@
 
   function render() {
     var sel = state.selected ? rowBySlug(state.selected) : null;
+    // Typing in #q fires render() on every keystroke, and render() rebuilds app.innerHTML —
+    // which destroys the input and drops focus and the cursor. Save the focused element and
+    // its selection first, restore them after the re-render.
+    var activeId = document.activeElement ? document.activeElement.id : null;
+    var selStart = null, selEnd = null;
+    var qBefore = document.getElementById('q');
+    if (qBefore && document.activeElement === qBefore) {
+      try { selStart = qBefore.selectionStart; selEnd = qBefore.selectionEnd; } catch (e) { /* not a text input */ }
+    }
     app.classList.toggle('detail-page', state.detailView);
     app.classList.toggle('filtered-view', view === 'filtered');
     var html = headerHtml(state.detailView) + tabsHtml();
@@ -440,6 +524,15 @@
     app.innerHTML = html;
     if (state.tab === 'board') drawScatter(displayRows());
     bindControls();
+    if (activeId === 'q') {
+      var qAfter = document.getElementById('q');
+      if (qAfter) {
+        qAfter.focus();
+        if (selStart !== null) {
+          try { qAfter.setSelectionRange(selStart, selEnd); } catch (e) { /* not a text input */ }
+        }
+      }
+    }
     window.__shotReady = true;
   }
 
@@ -479,10 +572,9 @@
     var after = displayRows().slice(0, 3).map(function (d) { return d.row.slug; }).join(',');
     var moved = document.getElementById('sb-moved');
     if (moved) moved.textContent = before === after ? 'Top 3 unchanged under these weights.' : 'Top 3 changed under these weights — the board re-ranked.';
-    // Re-rank the board tab in place: the sandbox lives on the model tab, but its effect is
-    // visible the moment the reader switches back to the board.
-    var count = document.querySelector('.controls .count');
-    if (count) count.innerHTML = '<b>' + DATA.board_size + '</b> of ' + DATA.board_size + ' rows · <b>sandbox model</b>';
+    // The board tab re-renders with the sandbox weights the moment the reader switches back
+    // (render() reads state.sandbox), so there is nothing to update here: the model tab has
+    // no .controls element to patch.
   }
 
   /* ------------------------------------------------------------ events (delegated) */
@@ -508,6 +600,22 @@
         var d = document.getElementById('detail');
         if (d) d.scrollIntoView({ block: 'nearest' });
       }
+    }
+  });
+
+  // Keyboard access for the board rows (they carry tabindex + role=button): Enter or Space
+  // opens/closes the same detail a click would.
+  app.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var tr = e.target && e.target.closest ? e.target.closest('tr[data-slug]') : null;
+    if (!tr) return;
+    e.preventDefault();
+    var slug = tr.getAttribute('data-slug');
+    state.selected = state.selected === slug ? null : slug;
+    render();
+    if (state.selected) {
+      var d = document.getElementById('detail');
+      if (d) d.scrollIntoView({ block: 'nearest' });
     }
   });
 

@@ -184,6 +184,7 @@ export interface RadarData {
   as_of: string;
   source: string;
   floor_usd: number;
+  snapshot_size: number;
   model: ModelConstants;
   model_version: string;
   watchlist_size: number;
@@ -231,8 +232,10 @@ export function ageDays(asOf: string, listedAt: string | null): number | null {
 /**
  * The market evidence per category: the median mcap/TVL of the token-bearing protocols in it, and
  * the share of the category that already has a token. Computed from the snapshot alone, once.
+ * The model param supplies the min_live_for_category threshold (a caller passing a different
+ * model gets that model's threshold, not the shipped MODEL's).
  */
-export function categoryStats(snapshot: Snapshot): { byCategory: Map<string, CategoryStat>; globalMultiple: number } {
+export function categoryStats(snapshot: Snapshot, model: ModelConstants = MODEL): { byCategory: Map<string, CategoryStat>; globalMultiple: number } {
   const liveRatios: number[] = [];
   const perCategory = new Map<string, { ratios: number[]; live: number; total: number }>();
   for (const p of snapshot.protocols) {
@@ -249,7 +252,7 @@ export function categoryStats(snapshot: Snapshot): { byCategory: Map<string, Cat
   const globalMultiple = median(liveRatios) ?? 0.25;
   const byCategory = new Map<string, CategoryStat>();
   for (const [category, entry] of perCategory) {
-    const own = entry.ratios.length >= MODEL.min_live_for_category ? median(entry.ratios) : null;
+    const own = entry.ratios.length >= model.min_live_for_category ? median(entry.ratios) : null;
     byCategory.set(category, {
       category,
       live_count: entry.live,
@@ -340,9 +343,15 @@ function bySlug(protocols: SnapshotProtocol[]): Map<string, SnapshotProtocol> {
   return new Map(protocols.map((p) => [p.slug, p]));
 }
 
-/** The protocols the board ranks, strongest first, with ranks 1..n. */
-export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): BoardRow[] {
-  const { byCategory, globalMultiple } = categoryStats(snapshot);
+/** The protocols the board ranks, strongest first, with ranks 1..n.
+ * `stats` lets a caller that already computed categoryStats (buildRadar) pass it in instead of
+ * computing it a second time; when omitted it is computed from the snapshot and `model`. */
+export function buildBoard(
+  snapshot: Snapshot,
+  model: ModelConstants = MODEL,
+  stats?: { byCategory: Map<string, CategoryStat>; globalMultiple: number },
+): BoardRow[] {
+  const { byCategory, globalMultiple } = stats ?? categoryStats(snapshot, model);
   const index = bySlug(snapshot.protocols);
   const chosen = new Map<string, SnapshotProtocol>();
   // The watchlist is the floor: every slug on it, whatever its size.
@@ -580,14 +589,16 @@ export function radarRow(row: BoardRow, onWatchlist: boolean): RadarRow {
 
 /** Everything the dashboard renders, from the snapshot. */
 export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): { board: BoardRow[]; radar: RadarData } {
-  const board = buildBoard(snapshot, model);
+  const stats = categoryStats(snapshot, model);
+  const board = buildBoard(snapshot, model, stats);
   const live = liveRows(snapshot);
-  const { byCategory, globalMultiple } = categoryStats(snapshot);
+  const { byCategory, globalMultiple } = stats;
   const early = board.filter((r) => !snapshot.watchlist.includes(r.slug)).length;
   const radar: RadarData = {
     as_of: snapshot.as_of,
     source: snapshot.source,
     floor_usd: snapshot.floor_usd,
+    snapshot_size: snapshot.protocols.length,
     model,
     model_version: MODEL_VERSION,
     watchlist_size: snapshot.watchlist.length,
