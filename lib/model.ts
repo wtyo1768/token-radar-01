@@ -467,6 +467,24 @@ function watchFor(p: SnapshotProtocol): string {
   return 'Watch the protocol TVL trend and its own announcements: a protocol whose TVL falls for a month is one whose token would price lower.';
 }
 
+/** Gas is chain-aware: Ethereum mainnet costs dollars per transaction, while every other chain
+ * the snapshot names costs a few cents. A farm plan for a vault on Base must quote Base gas, not
+ * mainnet prices — the plan is written for the chain the protocol actually runs on. */
+function gasFor(chain: string, capital: number): { first: string; setup: string; weekly: string } {
+  if (chain === 'Ethereum') {
+    return {
+      first: 'under $3 of gas for the first transaction',
+      setup: `about $${capital >= 150 ? 8 : 4} of gas`,
+      weekly: 'about $2 of gas a week',
+    };
+  }
+  return {
+    first: 'under $0.10 of gas for the first transaction',
+    setup: 'about $0.05 of gas',
+    weekly: 'about $0.05 of gas a week',
+  };
+}
+
 /**
  * A protocol's farm plan: seven steps, each an action with a cost and a time. The plan is derived
  * from the protocol's own record (category, chains, TVL, age), never from a hand-written list of
@@ -478,21 +496,21 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const chain = chainOf(p);
   const capital = capitalFor(p);
   const hold = holdDaysFor(age);
-  const gas = capital >= 150 ? 8 : 4;
+  const gas = gasFor(chain, capital);
   return [
     {
       text: `Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.`,
-      cost: 'under $3 of gas for the first transaction',
+      cost: gas.first,
       time: '5 minutes',
     },
     {
       text: actionFor(p, capital, chain),
-      cost: `$${capital} of capital and about $${gas} of gas`,
+      cost: `$${capital} of capital and ${gas.setup}`,
       time: '15 minutes to set up',
     },
     {
       text: weeklyFor(p),
-      cost: 'about $2 of gas a week',
+      cost: gas.weekly,
       time: '10 minutes a week',
     },
     {

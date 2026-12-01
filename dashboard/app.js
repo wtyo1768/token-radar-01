@@ -142,11 +142,11 @@
       '<div class="stat"><div class="k">Median implied value</div><div class="v">' + fmtUsd(med) + '</div><div class="s">across the ' + DATA.board_size + ' ranked rows</div></div>' +
       '<div class="stat"><div class="k">Snapshot</div><div class="v" style="font-size:17px;padding-top:4px">' + esc(DATA.as_of) + '</div><div class="s">DefiLlama public API, frozen</div></div>' +
       '</div>';
-    return '<header class="hero">' +
+    return '<header class="hero' + (compact ? ' slim' : '') + '">' +
       '<h1>Token Radar<span class="dot">.</span></h1>' +
       '<p class="lede">Which pre-token protocol is worth farming next — and what it would be worth if ' +
       'its record stayed as it is. <b>' + DATA.board_size + ' protocols ranked</b> by an implied ' +
-      'value computed from the snapshot’s own figures, never from a list of names.</p>' +
+      'value computed from the snapshot’s own figures, never from a list of names alone.</p>' +
       (compact ? '' : stats) + '</header>';
   }
 
@@ -170,7 +170,7 @@
       '<label>Category <select id="f-cat">' + opts(cats, state.category) + '</select></label>' +
       '<label>Chain <select id="f-chain">' + opts(chains, state.chain) + '</select></label>' +
       '<label><input type="checkbox" id="f-watch" ' + (state.watchlistOnly ? 'checked' : '') + '> Watchlist only</label>' +
-      '<label>Min value <select id="f-min">' +
+      '<label class="minv">Min value <select id="f-min">' +
       '<option value="0"' + (state.minImplied === 0 ? ' selected' : '') + '>Any</option>' +
       '<option value="10000000"' + (state.minImplied === 1e7 ? ' selected' : '') + '>≥ $10M</option>' +
       '<option value="50000000"' + (state.minImplied === 5e7 ? ' selected' : '') + '>≥ $50M</option>' +
@@ -181,7 +181,7 @@
   }
 
   function sortButton(key, label) {
-    var arrow = state.sort === key ? (state.dir === -1 ? ' ↓' : ' ↑') : '';
+    var arrow = state.sort === key ? '<span class="arr">' + (state.dir === -1 ? '↓' : '↑') + '</span>' : '';
     return '<button data-sort="' + key + '">' + label + arrow + '</button>';
   }
 
@@ -296,7 +296,7 @@
       novelty: row.novelty_multiplier, chain: row.chain_multiplier, prior: row.prior_multiplier
     };
     var steps = [
-      ['TVL × category multiple', fmtUsd(row.tvl_usd) + ' × ' + fmtMult(f.multiple), row.tvl_usd * f.multiple],
+      ['TVL × category multiple', fmtUsd(row.tvl_usd) + ' ' + fmtMult(f.multiple), row.tvl_usd * f.multiple],
       ['× growth (' + fmtPct(row.change_7d) + ' over 7d)', fmtMult(f.growth), null],
       ['× maturity (' + fmtAge(row.age_days) + ' old)', fmtMult(f.maturity), null],
       ['× novelty (younger than 90d?)', fmtMult(f.novelty), null],
@@ -309,18 +309,20 @@
       return '<tr><td>' + s[0] + '</td><td>' + s[1] + '</td><td>' + (i === 0 ? fmtUsdFull(s[2]) : fmtUsdFull(run)) + '</td></tr>';
     }).join('');
     var check = impliedOf(row, publishedWeights());
+    var relPct = Math.min(100, (row.implied_value_usd / (DATA.rows[0].implied_value_usd || 1)) * 100);
     var plan = farmPlanHtml(row);
     var comps = DATA.live.filter(function (l) { return l.category === row.category; }).slice(0, 4);
     var compRows = comps.length ? comps.map(function (l) {
       return '<tr><td>' + esc(l.name) + '</td><td>' + fmtUsd(l.mcap_usd) + '</td><td>' + fmtUsd(l.tvl_usd) + '</td><td>' + (l.tvl_usd ? (l.mcap_usd / l.tvl_usd).toFixed(2) + '×' : 'n/a') + '</td></tr>';
     }).join('') : '<tr><td colspan="4" class="mut">No token-bearing protocol in this category in the snapshot.</td></tr>';
     return '<section class="detail" id="detail"><button class="back" id="back">← Back to the board</button>' +
-      '<h2>' + esc(row.name) + ' <span class="cat">' + esc(row.category || 'no category') + ' · ' + esc(row.chains.join(', ') || 'no chain') + (row.on_watchlist ? ' · <span class="badge">WATCHLIST</span>' : '') + '</span></h2>' +
+      '<h2>' + esc(row.name) + ' <span class="cat">' + esc(row.category || 'no category') + ' · ' + esc(row.chains.slice(0, 3).join(', ') || 'no chain') + (row.chains.length > 3 ? ' +' + (row.chains.length - 3) : '') + (row.on_watchlist ? ' <span class="nowrap">· <span class="badge">WATCHLIST</span></span>' : '') + '</span></h2>' +
       '<div class="big"><small>Implied value — what a token would be worth if this record stayed as it is</small>' + fmtUsdFull(row.implied_value_usd) + '</div>' +
       '<div class="grid"><div><h3>How the number is built</h3>' +
       '<table class="factors">' + factorRows +
       '<tr class="total"><td>Implied value</td><td></td><td>' + fmtUsdFull(row.implied_value_usd) + '</td></tr></table>' +
-      '<div class="bar" style="margin-top:10px"><i style="width:' + Math.min(100, (row.implied_value_usd / (DATA.rows[0].implied_value_usd || 1)) * 100) + '%"></i></div>' +
+      '<div class="bar-wrap"><div class="bar-label"><span>Relative to top — rank 1 · ' + esc(DATA.rows[0].name) + '</span><span>' + relPct.toFixed(1) + '% of top</span></div>' +
+      '<div class="bar"><i style="width:' + relPct + '%"></i></div></div>' +
       '<p class="mut" style="font-size:13px">The page recomputes this from the snapshot figures and gets ' + fmtUsdFull(check) +
       ' — the same number board.json carries. The category multiple is the median market cap per TVL dollar of the ' +
       'token-bearing ' + esc(row.category || 'uncategorised') + ' protocols in this snapshot.</p>' +
@@ -342,7 +344,7 @@
     return '<ol class="plan">' + steps.map(function (s) {
       var m = s.match(/^(.*?) Cost: (.*?)\. Time: (.*?)\.?$/);
       if (!m) return '<li>' + esc(s) + '</li>';
-      return '<li>' + esc(m[1]) + '<br><span class="cost">Cost: ' + esc(m[2]) + ' · Time: ' + esc(m[3]) + '</span></li>';
+      return '<li>' + esc(m[1]) + ' <span class="cost">Cost: ' + esc(m[2]) + ' · Time: ' + esc(m[3]) + '</span></li>';
     }).join('') + '</ol>';
   }
 
@@ -389,7 +391,7 @@
       '<li><b>Chains</b> — +5% per extra chain, capped at ×1.25: more surface to farm.</li>' +
       '<li><b>Prior</b> — 0.85 + 0.30 × the category’s token rate: categories where tokens already trade have a proven path. Deliberately small.</li>' +
       '</ul>' + example +
-      '<p>Honest limits: the snapshot records no token for a ranked protocol, which is not proof it has none, and no points program is recorded for any of them — every farm plan says so and tells the reader to confirm the program on the protocol’s own site. The implied value is this entry’s claim, never a promise, and it does not predict whether or when a token is issued.</p></div>' +
+      '<p>Honest limits: the snapshot records no token for a ranked protocol, which is not proof it has none, and no points program is recorded for any of them — every farm plan says so and tells the reader to confirm the program on the protocol’s own site. The board covers the house’s watchlist in full, as the bounty requires: a protocol on it is ranked because the snapshot records no token for it. The implied value is this entry’s claim, never a promise, and it does not predict whether or when a token is issued.</p></div>' +
       '<div class="sandbox" id="sandbox"><h3>Model sandbox — change the weights, watch the board move</h3>' +
       '<p>The multiples stay as the snapshot computed them; only the weights move. The board below re-ranks live from the same raw figures.</p>' +
       '<div class="row">' +
@@ -415,6 +417,8 @@
 
   function render() {
     var sel = state.selected ? rowBySlug(state.selected) : null;
+    app.classList.toggle('detail-page', state.detailView);
+    app.classList.toggle('filtered-view', view === 'filtered');
     var html = headerHtml(state.detailView) + tabsHtml();
     if (state.detailView && sel) {
       // ?view=detail: the detail view is the whole page, so the screenshot shows
