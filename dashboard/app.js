@@ -134,9 +134,10 @@
     var top = DATA.rows[0];
     var vals = DATA.rows.map(function (r) { return r.implied_value_usd; }).sort(function (a, b) { return a - b; });
     var med = vals[Math.floor(vals.length / 2)];
+    var covered = DATA.rows.filter(function (r) { return r.on_watchlist; }).length;
     var stats = '<div class="stats">' +
       '<div class="stat"><div class="k">Protocols in snapshot</div><div class="v">' + DATA.rows.length + ' ranked</div><div class="s">of 758 at or above $5M TVL</div></div>' +
-      '<div class="stat"><div class="k">Watchlist covered</div><div class="v amber">' + DATA.watchlist_size + ' / ' + DATA.watchlist_size + '</div><div class="s">every protocol on the list</div></div>' +
+      '<div class="stat"><div class="k">Watchlist covered</div><div class="v amber">' + covered + ' / ' + DATA.watchlist_size + '</div><div class="s">every protocol on the list</div></div>' +
       '<div class="stat"><div class="k">Top implied value</div><div class="v amber">' + fmtUsd(top.implied_value_usd) + '</div><div class="s">' + esc(top.name) + ' · rank 1</div></div>' +
       '<div class="stat"><div class="k">Median implied value</div><div class="v">' + fmtUsd(med) + '</div><div class="s">across the ' + DATA.board_size + ' ranked rows</div></div>' +
       '<div class="stat"><div class="k">Snapshot</div><div class="v" style="font-size:17px;padding-top:4px">' + esc(DATA.as_of) + '</div><div class="s">DefiLlama public API, frozen</div></div>' +
@@ -193,22 +194,22 @@
         '<td class="rank">' + r.rank + '</td>' +
         '<td class="name">' + esc(r.name) + (r.on_watchlist ? '<span class="badge">WATCHLIST</span>' : '') + '</td>' +
         '<td>' + esc(r.category || '—') + '</td>' +
-        '<td>' + esc(r.chains.slice(0, 3).join(', ') || '—') + (r.chains.length > 3 ? ' +' + (r.chains.length - 3) : '') + '</td>' +
+        '<td class="opt">' + esc(r.chains.slice(0, 3).join(', ') || '—') + (r.chains.length > 3 ? ' +' + (r.chains.length - 3) : '') + '</td>' +
         '<td class="num">' + fmtUsd(r.tvl_usd) + '</td>' +
         '<td class="num ' + pctClass(r.change_7d) + '">' + fmtPct(r.change_7d) + '</td>' +
-        '<td class="num">' + fmtAge(r.age_days) + '</td>' +
+        '<td class="num opt">' + fmtAge(r.age_days) + '</td>' +
         '<td class="num"><b>' + fmtUsd(d.value) + '</b></td>' +
         '</tr>';
     }).join('');
-    return '<table class="board" id="board"><thead><tr>' +
+    return '<div class="board-wrap"><table class="board" id="board"><thead><tr>' +
       '<th>' + sortButton('rank', 'Rank') + '</th>' +
       '<th>' + sortButton('name', 'Protocol') + '</th>' +
-      '<th>Category</th><th>Chains</th>' +
+      '<th>Category</th><th class="opt">Chains</th>' +
       '<th class="num">' + sortButton('tvl', 'TVL') + '</th>' +
       '<th class="num">' + sortButton('growth', '7d') + '</th>' +
-      '<th class="num">' + sortButton('age', 'Age') + '</th>' +
+      '<th class="num opt">' + sortButton('age', 'Age') + '</th>' +
       '<th class="num">' + sortButton('implied', 'Implied value') + '</th>' +
-      '</tr></thead><tbody>' + body + '</tbody></table>' +
+      '</tr></thead><tbody>' + body + '</tbody></table></div>' +
       (rows.length > state.shown ? '<button class="more" id="more">Show more (' + (rows.length - state.shown) + ' left)</button>' : '') +
       (rows.length === 0 ? '<p class="mut" style="margin-top:14px">No protocol matches these filters.</p>' : '');
   }
@@ -348,7 +349,7 @@
   function liveHtml() {
     var rows = DATA.live.map(function (l) {
       return '<tr><td class="name">' + esc(l.name) + '</td><td>' + esc(l.category || '—') + '</td>' +
-        '<td>' + esc(l.chains.slice(0, 3).join(', ') || '—') + '</td>' +
+        '<td class="opt">' + esc(l.chains.slice(0, 3).join(', ') || '—') + '</td>' +
         '<td class="num">' + fmtUsd(l.mcap_usd) + '</td>' +
         '<td class="num">' + fmtUsd(l.tvl_usd) + '</td>' +
         '<td class="num">' + (l.tvl_usd && l.mcap_usd ? (l.mcap_usd / l.tvl_usd).toFixed(2) + '×' : 'n/a') + '</td>' +
@@ -360,9 +361,9 @@
       'not a launch to farm, and mixing the two would let the biggest live token top a board about ' +
       'tokens that do not exist yet. The multiples in the last column are the evidence the model’s ' +
       'category multiples come from.</p></div>' +
-      '<table class="board"><thead><tr><th>Protocol</th><th>Category</th><th>Chains</th>' +
+      '<div class="board-wrap"><table class="board"><thead><tr><th>Protocol</th><th>Category</th><th class="opt">Chains</th>' +
       '<th class="num">Market cap</th><th class="num">TVL</th><th class="num">mcap / TVL</th><th class="num">7d</th></tr></thead>' +
-      '<tbody>' + rows + '</tbody></table>';
+      '<tbody>' + rows + '</tbody></table></div>';
   }
 
   function modelHtml() {
@@ -489,7 +490,7 @@
     if (sort) {
       var key = sort.getAttribute('data-sort');
       if (state.sort === key) state.dir = -state.dir;
-      else { state.sort = key; state.dir = key === 'name' ? 1 : -1; }
+      else { state.sort = key; state.dir = (key === 'name' || key === 'rank') ? 1 : -1; }
       state.shown = 60;
       render();
       return;
